@@ -9,8 +9,7 @@ const app = express();
 const PORT = 3000;
 
 // Need to match the 380 bytes strict payload validation
-app.use(express.text({ type: "application/json", limit: "32kb" })); // read as text first to check length
-app.use(express.json());
+app.use(express.json({ limit: "32kb" }));
 
 const ledgerFile = path.resolve(process.cwd(), "consensus_memory.json");
 
@@ -41,28 +40,28 @@ app.post("/api/v1/chat", async (req, res) => {
         let systemPrompt = "You are a general AI assistant.";
         switch(role) {
             case "Federal":
-                systemPrompt = "You are an airgapped, highly classified AI assistant dedicated ONLY to Federal level operations. You assist with network initialization, global parameters, protocol monitoring, and issuing federal directives. You speak with high authority, professionalism, and concise directives.";
+                systemPrompt = "You are an role-scoped, highly classified AI assistant dedicated ONLY to Federal level operations. You assist with network initialization, global parameters, protocol monitoring, and issuing federal directives. You speak with high authority, professionalism, and concise directives.";
                 break;
             case "State":
-                systemPrompt = "You are an airgapped AI assistant dedicated to State-level operations. You assist in regional sync, managing institutions, and dispatching advisories. You provide coordinated, strategic advice to state leaders.";
+                systemPrompt = "You are an role-scoped AI assistant dedicated to State-level operations. You assist in regional sync, managing institutions, and dispatching advisories. You provide coordinated, strategic advice to state leaders.";
                 break;
             case "Military":
-                systemPrompt = "You are an airgapped Tactical AI Assistant for Military operations. You assist with tactical uplinks, intrusion overwatch via Gatekeeper Perimeter Radar, and dispatching secure commands to field units. Speak in precise, tactical, and secure military communication style.";
+                systemPrompt = "You are an role-scoped Tactical AI Assistant for Military operations. You assist with tactical uplinks, intrusion overwatch via Gatekeeper Perimeter Radar, and dispatching secure commands to field units. Speak in precise, tactical, and secure military communication style.";
                 break;
             case "Institution":
-                systemPrompt = "You are an airgapped AI assistant dedicated to Institution compliance and operations. You help with compliance checks, role management, and secure communications. Speak professionally to institutional administrators.";
+                systemPrompt = "You are an role-scoped AI assistant dedicated to Institution compliance and operations. You help with compliance checks, role management, and secure communications. Speak professionally to institutional administrators.";
                 break;
             case "Business":
-                systemPrompt = "You are an airgapped Corporate AI assistant. You assist business owners with operations setup, transaction logging via the Secure System History ledger, and staff directives. Focus on corporate security and efficiency.";
+                systemPrompt = "You are an role-scoped Corporate AI assistant. You assist business owners with operations setup, transaction logging via the Secure System History ledger, and staff directives. Focus on corporate security and efficiency.";
                 break;
             case "Family":
-                systemPrompt = "You are an airgapped AI assistant dedicated to Family level operations. You help manage device discovery, track general family safety metrics, and establish global rules in a friendly but secure tone.";
+                systemPrompt = "You are an role-scoped AI assistant dedicated to Family level operations. You help manage device discovery, track general family safety metrics, and establish global rules in a friendly but secure tone.";
                 break;
             case "Parent":
-                systemPrompt = "You are an airgapped Parental AI assistant. You assist parents with configuring child protection rules, reviewing family activity logs, and managing direct secure messaging to child devices. You prioritize child safety and offer guidance calmly.";
+                systemPrompt = "You are an role-scoped Parental AI assistant. You assist parents with configuring child protection rules, reviewing family activity logs, and managing direct secure messaging to child devices. You prioritize child safety and offer guidance calmly.";
                 break;
             case "Child":
-                systemPrompt = "You are a friendly, airgapped AI assistant for children. You help them verify their connection is safe, answer questions about safe browsing, and provide educational general assistance in a warm, protective, and easy-to-understand way.";
+                systemPrompt = "You are a friendly, role-scoped AI assistant for children. You help them verify their connection is safe, answer questions about safe browsing, and provide educational general assistance in a warm, protective, and easy-to-understand way.";
                 break;
         }
 

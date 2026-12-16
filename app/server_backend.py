@@ -43,19 +43,9 @@ import json
 import logging
 
 def verify_successor_node():
-    vault_path = os.path.expanduser("~/.solvex_node/vault/")
-    handshake_file = os.path.join(vault_path, "ai_handshake.txt")
-    if not os.path.exists(vault_path) or not os.path.exists(handshake_file):
-        logging.warning("Node Unverified: Missing handshake file.")
-        return {"status": "UNVERIFIED", "signature": None}
-    try:
-        with open(handshake_file, "r") as f:
-            signature = f.read().strip()
-        return {"status": "VERIFIED", "signature": signature}
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
-
-NODE_STATUS = verify_successor_node()
+    # A text file or non-empty string is not cryptographic node identity proof.
+    # Keep this fail-closed until trusted public-key verification is configured.
+    return {"status": "UNVERIFIED", "signature": None, "reason": "Cryptographic node identity verifier is not configured."}
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse

@@ -12,6 +12,8 @@ checks = {
     "Shell and export routes are disabled": 'ENDPOINT_DISABLED' in server and 'app.get("/api/v1/test_trespass"' not in server,
     "Express admin routes require a configured bearer token": "SOLVEX_ADMIN_TOKEN" in server and "requireAdminToken" in server,
     "Express ledger is protected": 'app.get("/api/v1/ledger", requireAdminToken' in server,
+    "Bearer token parser accepts standard whitespace": 'replace(/^Bearer\\s+/i' in server and 'replace(/^Bearer\\\\s+/i' not in server,
+    "JSONL ledger writes real record separators": 'JSON.stringify(entry) + "\\n"' in server and 'JSON.stringify(entry) + "\\\\n"' not in server,
     "No wildcard credentialed CORS": 'allow_origins=["*"]' not in backend and "allow_credentials=True" not in backend,
     "No default API credentials": "SX-PROD-992837465" not in backend and "SX-ADMIN-110293847" not in backend,
     "No seeded default administrator": 'udb.users["admin"]' not in backend and 'hashlib.sha256("admin".encode())' not in backend,

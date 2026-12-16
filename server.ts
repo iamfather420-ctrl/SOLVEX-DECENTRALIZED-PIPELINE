@@ -172,22 +172,11 @@ app.use("/api", (req, res, next) => {
     next();
 });
 
-app.get("/api/v1/health", (req, res) => {
-    // In actual Python this checks a ~/.solvex_node/vault/ai_handshake.txt 
-    // We'll mock it for the web UI preview.
-    res.json({
-        status: "online",
-        timestamp: new Date().toISOString(),
-        version: "1.0.0",
-        layer: "SOLVEX-TRANSACTION",
-        node_status: {
-            status: "VERIFIED",
-            signature: "HSD-MK2-0x992B1"
-        }
-    });
+app.get("/api/v1/health", (_req, res) => {
+    res.status(200).json({ status: "online", timestamp: new Date().toISOString(), version: "1.0.0", layer: "SOLVEX-TRANSACTION", node_status: { status: "UNVERIFIED", reason: "No trusted node identity verifier is configured." } });
 });
 
-app.get("/api/v1/ledger", (req, res) => {
+app.get("/api/v1/ledger", requireAdminToken, (req, res) => {
     try {
         if (!fs.existsSync(ledgerFile)) {
             return res.json({ ledger: [] });
@@ -207,93 +196,26 @@ app.get("/api/v1/ledger", (req, res) => {
     }
 });
 
-app.get("/api/v1/test_trespass", (req, res) => {
-    // Make script executable first
-    exec("chmod +x test_trespass.sh && chmod +x ./security-pipeline/gatekeeper.sh && ./test_trespass.sh", (error, stdout, stderr) => {
-        res.json({
-            stdout,
-            stderr,
-            error: error?.message,
-            success: !error
-        });
-    });
-});
+// Administrative routes are disabled until authenticated isolated execution is implemented.
+for (const route of ["/api/v1/test_trespass", "/api/v1/test_legit", "/api/v1/flood_test", "/api/v1/stress_test", "/api/v1/export-project"]) {
+    app.all(route, (_req, res) => res.status(410).json({ error: "ENDPOINT_DISABLED" }));
+}
 
-app.get("/api/v1/test_legit", (req, res) => {
-    // Generate RSA keys if missing, then execute test_legit.sh
-    const setupKeys = "mkdir -p ./security-pipeline/keys && if [ ! -f ./security-pipeline/keys/node_private.pem ]; then openssl genpkey -algorithm RSA -out ./security-pipeline/keys/node_private.pem -pkeyopt rsa_keygen_bits:2048 && openssl rsa -pubout -in ./security-pipeline/keys/node_private.pem -out ./security-pipeline/keys/active_node.key; fi";
-    
-    exec(`${setupKeys} && chmod +x test_legit.sh && chmod +x ./security-pipeline/gatekeeper.sh && ./test_legit.sh`, (error, stdout, stderr) => {
-        res.json({
-            stdout,
-            stderr,
-            error: error?.message,
-            success: !error
-        });
-    });
-});
+function requireAdminToken(req: any, res: any, next: any) {
+    const expected = process.env.SOLVEX_ADMIN_TOKEN;
+    const supplied = req.header("authorization")?.replace(/^Bearer\\s+/i, "");
+    if (!expected || !supplied) return res.status(503).json({ error: "ADMIN_AUTH_NOT_CONFIGURED" });
+    const x = Buffer.from(expected), y = Buffer.from(supplied);
+    if (x.length !== y.length || !crypto.timingSafeEqual(x, y)) return res.status(401).json({ error: "UNAUTHORIZED" });
+    next();
+}
 
-app.get("/api/v1/flood_test", (req, res) => {
-    exec(`chmod +x flood_test.sh && chmod +x ./security-pipeline/gatekeeper.sh && ./flood_test.sh`, (error, stdout, stderr) => {
-        // We expect flood test to succeed (bash script exits 0 if it runs fully),
-        // the internal checks will print the breach count.
-        res.json({
-            stdout,
-            stderr,
-            error: error?.message,
-            success: !error
-        });
-    });
-});
-
-app.get("/api/v1/stress_test", (req, res) => {
-    exec(`chmod +x stress_test.sh && chmod +x ./security-pipeline/gatekeeper.sh && ./stress_test.sh`, (error, stdout, stderr) => {
-        res.json({
-            stdout,
-            stderr,
-            error: error?.message,
-            success: !error
-        });
-    });
-});
-
-app.get("/api/v1/export-project", (req, res) => {
-    try {
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const archiveName = `agate-workspace-${timestamp}.tar.gz`;
-        const archivePath = path.join("/tmp", archiveName);
-        
-        exec(`tar -czf ${archivePath} --exclude=node_modules --exclude=.git --exclude=dist --exclude=.next .`, (error, stdout, stderr) => {
-            if (error) {
-                return res.status(500).json({ error: error.message });
-            }
-            res.download(archivePath, archiveName, (err) => {
-                if (err) console.error("Download failed:", err);
-                setTimeout(() => fs.unlink(archivePath, () => {}), 60000);
-            });
-        });
-    } catch(e: any) {
-        res.status(500).json({ detail: e.message });
-    }
-});
-
-app.post("/api/v1/jobs", (req, res) => {
+app.post("/api/v1/jobs", requireAdminToken, (req, res) => {
     const data = req.body;
-    const jobId = `JOB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    jobs[jobId] = {
-        title: data.title || "Forensic Ledger Entry",
-        encrypted_content: data.encrypted_content || "",
-        target_node: data.target_node || "CORE-PRIMARY",
-        status: "PENDING",
-        created_at: new Date().toISOString()
-    };
-    
-    res.status(201).json({
-        jobId,
-        title: jobs[jobId].title,
-        status: jobs[jobId].status,
-        created_at: jobs[jobId].created_at
-    });
+    if (!data || typeof data.title !== "string" || data.title.length < 1 || data.title.length > 160 || typeof data.encrypted_content !== "string" || data.encrypted_content.length > 20000 || typeof data.target_node !== "string" || data.target_node.length > 128) return res.status(400).json({ error: "INVALID_JOB_PAYLOAD" });
+    const jobId = "JOB-" + crypto.randomBytes(8).toString("hex").toUpperCase();
+    jobs[jobId] = { title: data.title, encrypted_content: data.encrypted_content, target_node: data.target_node, status: "PENDING", created_at: new Date().toISOString() };
+    return res.status(201).json({ jobId, title: jobs[jobId].title, status: "PENDING", created_at: jobs[jobId].created_at });
 });
 
 async function startServer() {

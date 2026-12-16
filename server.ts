@@ -116,7 +116,7 @@ app.use("/api", (req, res, next) => {
         if (!logged && (res.statusCode === 200 || res.statusCode === 201)) {
             logged = true;
             const entry = { timestamp: new Date().toISOString(), event: "POST " + req.path, fingerprint_sha256: crypto.createHash("sha256").update(payload).digest("hex") };
-            try { fs.appendFileSync(ledgerFile, JSON.stringify(entry) + "\\n"); }
+            try { fs.appendFileSync(ledgerFile, JSON.stringify(entry) + "\n"); }
             catch (error) { console.error("Audit append failed", error); }
         }
         return originalSend(body);
@@ -154,7 +154,7 @@ for (const route of ["/api/v1/test_trespass", "/api/v1/test_legit", "/api/v1/flo
 
 function requireAdminToken(req: any, res: any, next: any) {
     const expected = process.env.SOLVEX_ADMIN_TOKEN;
-    const supplied = req.header("authorization")?.replace(/^Bearer\\s+/i, "");
+    const supplied = req.header("authorization")?.replace(/^Bearer\s+/i, "");
     if (!expected || !supplied) return res.status(503).json({ error: "ADMIN_AUTH_NOT_CONFIGURED" });
     const x = Buffer.from(expected), y = Buffer.from(supplied);
     if (x.length !== y.length || !crypto.timingSafeEqual(x, y)) return res.status(401).json({ error: "UNAUTHORIZED" });

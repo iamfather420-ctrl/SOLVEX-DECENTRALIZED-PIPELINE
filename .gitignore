@@ -6,3 +6,19 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local credentials, private keys, generated databases, and build outputs
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.sqlite
+*.db
+*.apk
+*.aab
+*.pyc
+__pycache__/
+.pytest_cache/
+.buildozer/
+bin/

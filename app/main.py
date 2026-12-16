@@ -21,7 +21,7 @@ class SolveXNodeApp(App):
         
         # Header Label
         self.lbl_header = Label(
-            text='SolveX Node UI\n[color=00FF00]Status: Active[/color]',
+            text='SolveX Node UI\n[color=FFAA00]Status: DEMO / UNVERIFIED[/color]',
             font_size='24sp',
             markup=True,
             halign='center',
@@ -30,7 +30,7 @@ class SolveXNodeApp(App):
         
         # Status Label
         self.lbl_status = Label(
-            text='Initializing Consensus Ledger...',
+            text='Demo simulation only — no live node verification',
             font_size='16sp',
             color=get_color_from_hex('#00FF00'),
             halign='center',
@@ -39,7 +39,7 @@ class SolveXNodeApp(App):
         
         # Action Button
         self.btn_sync = Button(
-            text='Sync Ledger & Enforce 380-Byte Protocol',
+            text='Run 380-Byte Demo Simulation',
             size_hint=(1, 0.2),
             background_color=get_color_from_hex('#2980b9'),
             color=(1,1,1,1),
@@ -91,15 +91,15 @@ class SolveXNodeApp(App):
             
         if packet_size == 380:
             self.lbl_status.color = get_color_from_hex('#00FF00')
-            self.lbl_status.text = "Forensic Audit Executed.\nConsensus Ledger in Sync."
-            self.lbl_audit.text = f"[b]Byte-Stream Audited:[/b] 380 Bytes Confirmed.\n{log_entry[-45:]}"
+            self.lbl_status.text = "DEMO ONLY. No cryptographic verification performed.\nPacket length observed: 380 bytes."
+            self.lbl_audit.text = f"[b]SIMULATED DATA — NOT A SECURITY AUDIT[/b]\n{log_entry[-45:]}"
         else:
             # We enforce exactly 380. Even though mock is random, let's treat it functionally as valid or force exactly 380.
             # For demonstration, we'll force success or warn.
             log_entry = f"[{datetime.now().isoformat()}] Enforcing 380-Byte constraint on {packet_size} bytes."
             self.lbl_status.color = get_color_from_hex('#00FF00')
-            self.lbl_status.text = "Forensic Audit Executed.\n380-Byte Constraints Verified."
-            self.lbl_audit.text = f"[b]Byte-Stream Logging Enabled[/b]\nSee forensic_audit_stream.log for hex traces."
+            self.lbl_status.text = "DEMO ONLY. No cryptographic verification performed.\nPacket length constraint not verified."
+            self.lbl_audit.text = f"[b]SIMULATED DATA — NOT A SECURITY AUDIT[/b]\nSee forensic_audit_stream.log for demo traces."
 
     def on_export_pressed(self, instance):
         import zipfile
@@ -119,7 +119,7 @@ class SolveXNodeApp(App):
             if os.path.exists(consensus_path):
                 zipf.write(consensus_path, arcname='consensus_memory.json')
 
-        self.lbl_status.text = f"Ledger Exported Successfully!"
+        self.lbl_status.text = f"Demo log exported. This is not an immutable forensic ledger."
         self.lbl_audit.text = f"Generated Zip: {export_filename}"
 
 if __name__ == '__main__':

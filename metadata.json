@@ -1,0 +1,8 @@
+{
+  "name": "Remix: SolveX Decentralized Pipeline",
+  "description": "Modular decentralized software deployment pipeline featuring SolveX API, MMTAI Routing Protocol, and Child Shield System. Aligns with 4 Core Pillars: Identity, Privacy, Financial Health, and Safety via Human Guardianship.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

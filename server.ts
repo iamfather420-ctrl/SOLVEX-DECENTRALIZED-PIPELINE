@@ -9,7 +9,7 @@ const app = express();
 const PORT = 3000;
 
 // Need to match the 380 bytes strict payload validation
-app.use(express.text({ type: "application/json" })); // read as text first to check length
+app.use(express.text({ type: "application/json", limit: "32kb" })); // read as text first to check length
 app.use(express.json());
 
 const ledgerFile = path.resolve(process.cwd(), "consensus_memory.json");
@@ -102,76 +102,28 @@ app.post("/api/v1/chat", async (req, res) => {
 });
 
 app.use("/api", (req, res, next) => {
-    // Skip strictly length checking the chat API
-    if (req.path === '/v1/chat') {
-        return next();
+    if (req.path === "/v1/chat" || req.method !== "POST") return next();
+    if (typeof req.body === "string") {
+        try { req.body = JSON.parse(req.body); }
+        catch { return res.status(400).json({ error: "INVALID_JSON" }); }
     }
-    
-    // Enforce Protocol Start Date
-    if (new Date() < PROTOCOL_START_DATE) {
-        return res.status(403).json({ detail: "Forensic Lockdown: Protocol Execution Date Not Reached (March 1, 2026)" });
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+        return res.status(400).json({ error: "INVALID_JSON_OBJECT" });
     }
-    
-    // Strict 380 byte payload validation for POST
-    if (req.method === "POST") {
-        let bodyBuffer: Buffer;
-        
-        // Handle body if it was parsed as object vs string/buffer
-        if (typeof req.body === 'string') {
-            bodyBuffer = Buffer.from(req.body, "utf-8");
-        } else if (Buffer.isBuffer(req.body)) {
-            bodyBuffer = req.body;
-        } else {
-            // fallback if it went to JSON directly
-            bodyBuffer = Buffer.from(JSON.stringify(req.body), "utf-8");
+    const payload = Buffer.from(JSON.stringify(req.body), "utf8");
+    const originalSend = res.send.bind(res);
+    let logged = false;
+    res.send = (body: any) => {
+        if (!logged && (res.statusCode === 200 || res.statusCode === 201)) {
+            logged = true;
+            const entry = { timestamp: new Date().toISOString(), event: "POST " + req.path, fingerprint_sha256: crypto.createHash("sha256").update(payload).digest("hex") };
+            try { fs.appendFileSync(ledgerFile, JSON.stringify(entry) + "\\n"); }
+            catch (error) { console.error("Audit append failed", error); }
         }
-
-        if (bodyBuffer.length !== 380) {
-            return res.status(400).json({ detail: `Protocol Mismatch: Payload must be exactly 380 characters. Received ${bodyBuffer.length}.` });
-        }
-
-        // Check if we should log to ledger
-        const originalSend = res.send;
-        let logged = false;
-
-        res.send = function (body) {
-            // Log successful submissions (200/201)
-            if (!logged && (res.statusCode === 200 || res.statusCode === 201)) {
-                logged = true;
-                const entry = {
-                    timestamp: new Date().toISOString(),
-                    event: `POST ${req.path}`,
-                    fingerprint_sha256: crypto.createHash('sha256').update(bodyBuffer).digest('hex')
-                };
-                
-                try {
-                    fs.appendFileSync(ledgerFile, JSON.stringify(entry) + "\n");
-                } catch (e) {
-                    console.error("Ledger write error:", e);
-                }
-            }
-            return originalSend.apply(res, arguments as any);
-        };
-        
-        // Need to manually parse JSON since we used express.text() for accurate length reading
-        if (typeof req.body === 'string') {
-            try {
-                req.body = JSON.parse(req.body);
-            } catch (e) {
-                // If it's invalid JSON due to trimming, let's catch edge cases
-                try {
-                    // Try to extract the valid JSON part before padding
-                    const trimmed = req.body.replace(/\x00/g, '').trim();
-                    req.body = JSON.parse(trimmed);
-                } catch (e2) {
-                    req.body = {};
-                }
-            }
-        }
-    }
+        return originalSend(body);
+    };
     next();
 });
-
 app.get("/api/v1/health", (_req, res) => {
     res.status(200).json({ status: "online", timestamp: new Date().toISOString(), version: "1.0.0", layer: "SOLVEX-TRANSACTION", node_status: { status: "UNVERIFIED", reason: "No trusted node identity verifier is configured." } });
 });

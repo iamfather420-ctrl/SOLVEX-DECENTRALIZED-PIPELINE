@@ -14,6 +14,9 @@
 
 import uuid
 import time
+import os
+import hashlib
+import secrets
 from typing import Dict, List, Optional
 from fastapi import FastAPI, Header, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,12 +29,13 @@ app = FastAPI(
     description="Modular Decentralized Deployment Pipeline API"
 )
 
+_allowed_origins = [x.strip() for x in os.environ.get("SOLVEX_ALLOWED_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-User-Token"],
 )
 
 import os
@@ -59,38 +63,18 @@ from starlette.responses import JSONResponse
 PROTOCOL_START_DATE = datetime(2026, 3, 1)
 
 @app.middleware("http")
-async def strict_forensic_middleware(request: Request, call_next):
-    # Enforce Start Date
-    if datetime.utcnow() < PROTOCOL_START_DATE:
-        return JSONResponse(status_code=403, content={"detail": "Forensic Lockdown: Protocol Execution Date Not Reached (March 1, 2026)"})
-    
-    # Enforce 380-character payload for all POST requests
-    if request.method == "POST":
+async def forensic_middleware(request: Request, call_next):
+    # Do not impose a byte-count constraint on unrelated JSON API requests.
+    response = await call_next(request)
+    if request.method == "POST" and response.status_code in (200, 201):
         body = await request.body()
-        if len(body) != 380:
-            return JSONResponse(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                content={"detail": f"Protocol Mismatch: Payload must be exactly 380 characters. Received {len(body)}."}
-            )
-        
-        # Log to Immutable Ledger (Only record attempt for now, since we do it pre-routing)
-        # Actually, let's append only successful submissions. We can check the response code.
-        response = await call_next(request)
-        if response.status_code in [200, 201]:
-            entry = {
-                "timestamp": datetime.utcnow().isoformat() + "Z",
-                "event": f"POST {request.url.path}",
-                "fingerprint_sha256": hashlib.sha256(body).hexdigest()
-            }
-            try:
-                with open("consensus_memory.json", "a") as f:
-                    f.write(json.dumps(entry) + "\n")
-            except Exception as e:
-                print(f"Ledger write error: {e}")
-        return response
-
-    return await call_next(request)
-
+        entry = {"timestamp": datetime.utcnow().isoformat() + "Z", "event": "POST " + request.url.path, "fingerprint_sha256": hashlib.sha256(body).hexdigest()}
+        try:
+            with open("consensus_memory.json", "a", encoding="utf-8") as ledger:
+                ledger.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        except Exception:
+            logging.exception("Forensic event append failed")
+    return response
 # --- Persistence Database ---
 class TransactionDB:
     jobs: Dict[str, dict] = {}
@@ -102,8 +86,8 @@ db = TransactionDB()
 import os
 
 # --- Security & User DB ---
-ENV_PROD_KEY = os.environ.get("SOLVEX_MASTER_NODE_KEY", "SX-PROD-992837465")
-VALID_API_KEYS = [ENV_PROD_KEY, "SX-ADMIN-110293847"]
+ENV_PROD_KEY = os.environ.get("SOLVEX_MASTER_NODE_KEY", "")
+VALID_API_KEYS = [ENV_PROD_KEY] if ENV_PROD_KEY else []
 
 import hashlib
 import secrets
@@ -170,20 +154,23 @@ class SolutionResponse(BaseModel):
 
 @app.post("/api/v1/users/register")
 async def register_user(data: UserRegister):
+    if not data.username or len(data.username) > 80 or len(data.password) < 12 or len(data.password) > 1024:
+        raise HTTPException(status_code=400, detail="Username and password policy not satisfied")
     if data.username in udb.users:
-        raise HTTPException(status_code=400, detail="Username already exists")
-    if data.role not in ["admin", "user", "viewer"]:
-        raise HTTPException(status_code=400, detail="Invalid role")
-    udb.users[data.username] = {
-        "password_hash": hashlib.sha256(data.password.encode()).hexdigest(),
-        "role": data.role
-    }
+        raise HTTPException(status_code=409, detail="Username already exists")
+    if data.role not in ["user", "viewer"]:
+        raise HTTPException(status_code=400, detail="Self-registration role must be user or viewer")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", data.password.encode(), salt, 310000)
+    udb.users[data.username] = {"password_salt": salt.hex(), "password_hash": digest.hex(), "role": data.role}
     return {"message": "User registered successfully"}
-
 @app.post("/api/v1/users/login")
 async def login_user(data: UserLogin):
     user = udb.users.get(data.username)
-    if not user or user["password_hash"] != hashlib.sha256(data.password.encode()).hexdigest():
+    if not user or "password_salt" not in user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    candidate = hashlib.pbkdf2_hmac("sha256", data.password.encode(), bytes.fromhex(user["password_salt"]), 310000).hex()
+    if not secrets.compare_digest(user["password_hash"], candidate):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = secrets.token_hex(16)
     udb.tokens[token] = data.username
@@ -249,49 +236,11 @@ async def create_job(data: JobCreate):
         created_at=new_job["created_at"]
     )
 
-@app.post("/api/v1/solutions", response_model=SolutionResponse, dependencies=[Depends(require_role(["admin", "user"]))])
-async def create_solution(data: SolutionCreate):
-    # Production Stripe Routing Event Verification
-    # We validate live Stripe tokens or fallback to local overrides
-    stripe_live_key = os.environ.get("STRIPE_LIVE_KEY", "")
-    
-    valid_format = False
-    if stripe_live_key and stripe_live_key != "sk_live_FALLBACK":
-        # Production live gateway (requires 'pi_' or 'tok_')
-        if data.payment_token.startswith("pi_") or data.payment_token.startswith("tok_"):
-            valid_format = True
-    else:
-        # Fallback default evaluation
-        if data.payment_token.startswith("tok_"):
-            valid_format = True
-
-    if not valid_format:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Transaction verification failed: Invalid transaction token or Stripe Key mismatch"
-        )
-    
-    solution_id = f"SOL-{uuid.uuid4().hex[:8].upper()}"
-    # This key is released specifically for the Child Shield payload
-    released_key = f"CS-SHIELD-{uuid.uuid4().hex[:12].upper()}"
-    
-    new_solution = {
-        "solutionId": solution_id,
-        "jobId": data.jobId,
-        "decryption_key": released_key,
-        "status": "COMPLETED",
-        "timestamp": datetime.utcnow().isoformat()
-    }
-    
-    db.solutions[solution_id] = new_solution
-    db.keys[solution_id] = released_key
-    
-    active_webhook_url = os.environ.get("ACTIVE_WEBHOOK_URL", "")
-    if active_webhook_url:
-        print(f"[*] Local broadcast sent to defined webhook pipeline: {active_webhook_url}")
-        
-    return SolutionResponse(**new_solution)
-
+@app.post("/api/v1/solutions", dependencies=[Depends(require_role(["admin", "user"]))])
+async def create_solution(_data: SolutionCreate):
+    # A token prefix is not payment proof. Fail closed until a provider webhook
+    # verifies final settlement, amount, currency, recipient, and intent.
+    raise HTTPException(status_code=503, detail="Payment verification is not configured; solution release is fail-closed.")
 @app.get("/api/v1/solutions/{solutionId}", response_model=SolutionResponse, dependencies=[Depends(require_role(["admin", "user", "viewer"]))])
 async def get_solution(solutionId: str):
     if solutionId not in db.solutions:
@@ -312,21 +261,8 @@ async def get_ledger():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.on_event("startup")
-async def seed_data():
-    job_id = "JOB-001"
-    db.jobs[job_id] = {
-        "title": "Initial Child Shield Deployment",
-        "encrypted_content": "7e8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c",
-        "target_node": "LOCAL_SHIELD_01",
-        "status": "PENDING",
-        "created_at": datetime.utcnow().isoformat()
-    }
-    
-    udb.users["admin"] = {
-        "password_hash": hashlib.sha256("admin".encode()).hexdigest(),
-        "role": "admin"
-    }
+# No default accounts, passwords, API keys, or privileged seed users are created.
+# Provision the first administrator out-of-band through a controlled bootstrap.
 
 if __name__ == "__main__":
     import uvicorn

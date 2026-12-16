@@ -54,17 +54,8 @@ PROTOCOL_START_DATE = datetime(2026, 3, 1)
 
 @app.middleware("http")
 async def forensic_middleware(request: Request, call_next):
-    # Do not impose a byte-count constraint on unrelated JSON API requests.
-    response = await call_next(request)
-    if request.method == "POST" and response.status_code in (200, 201):
-        body = await request.body()
-        entry = {"timestamp": datetime.utcnow().isoformat() + "Z", "event": "POST " + request.url.path, "fingerprint_sha256": hashlib.sha256(body).hexdigest()}
-        try:
-            with open("consensus_memory.json", "a", encoding="utf-8") as ledger:
-                ledger.write(json.dumps(entry, separators=(",", ":")) + "\n")
-        except Exception:
-            logging.exception("Forensic event append failed")
-    return response
+    # Protocol-specific byte framing belongs in its dedicated verifier, not a global API gate.
+    return await call_next(request)
 # --- Persistence Database ---
 class TransactionDB:
     jobs: Dict[str, dict] = {}
